@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  bitcoind:
+    build:
+      context: ./bitcoind
+    environment:
+      - BITCOIND_RPCUSER=${BITCOIND_RPCUSER}
+      - BITCOIND_RPCPASSWORD=${BITCOIND_RPCPASSWORD}
+    volumes:
+      - bitcoin_data:/home/bitcoin/.bitcoin
+    networks:
+      - crypto-net
+
+  paetio:
+    build:
+      context: ./paetio
+    environment:
+      - RAILS_ENV=production
+      - DATABASE_URL=sqlite3:/home/app/db/production.sqlite3
+      - BITCOIND_RPC_URL=http://${BITCOIND_RPCUSER}:${BITCOIND_RPCPASSWORD}@bitcoind:18332
+    ports:
+      - "3000:3000"
+    volumes:
+      - paetio_data:/home/app/db
+    networks:
+      - crypto-net
+    depends_on:
+      - bitcoind
+
+volumes:
+  bitcoin_data:
+  paetio_data:
+
+networks:
+  crypto-net:

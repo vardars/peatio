@@ -1,21 +1,30 @@
-# Use an official Python runtime as a parent image
-FROM ubuntu
+# Use a specific Ubuntu version
+FROM ubuntu:20.04
 
-# Set the working directory to X
-WORKDIR ~/.bitcoin
+# Create a non-root user
+RUN useradd -ms /bin/bash bitcoin
+RUN mkdir -p /home/bitcoin/.bitcoin && chown -R bitcoin:bitcoin /home/bitcoin/.bitcoin
 
-# Install app
-RUN apt-get install software-properties-common -y
-RUN add-apt-repository ppa:bitcoin/bitcoin
-RUN apt-get update
-RUN apt-get install bitcoind -y
+# Set the working directory
+WORKDIR /home/bitcoin/.bitcoin
 
-RUN mkdir -p ~/.bitcoin
+# Install dependencies
+RUN apt-get update && \
+    apt-get install -y software-properties-common && \
+    add-apt-repository ppa:bitcoin/bitcoin && \
+    apt-get update && \
+    apt-get install -y bitcoind && \
+    rm -rf /var/lib/apt/lists/*
 
-ADD bitcoin.conf "~/.bitcoin"
+# Copy the configuration file
+COPY bitcoin.conf /home/bitcoin/.bitcoin/bitcoin.conf
+RUN chown bitcoin:bitcoin /home/bitcoin/.bitcoin/bitcoin.conf
 
-# Make port X available to the world outside this container
+# Switch to the non-root user
+USER bitcoin
+
+# Expose the port
 EXPOSE 18332
 
-# Run app.py when the container launches
-CMD ["bitcoind"]
+# Run bitcoind
+CMD ["bitcoind", "-printtoconsole"]
