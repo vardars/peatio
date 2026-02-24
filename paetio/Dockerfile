@@ -1,59 +1,60 @@
-# Use an official ubuntu runtime as a parent image tatlis
-FROM ubuntu
+# ---- Builder Stage ----
+FROM ubuntu:20.04 AS builder
 
-RUN apt-get update
-RUN apt-get upgrade -y
-RUN apt-get install -y git-core curl zlib1g-dev build-essential \
-                     libssl-dev libreadline-dev libyaml-dev libsqlite3-dev sqlite3 \
-                     libxml2-dev libxslt1-dev libcurl4-openssl-dev \
-                     python-software-properties libffi-dev
+# Install build dependencies
+RUN apt-get update && \
+    apt-get install -y git-core curl zlib1g-dev build-essential \
+    libssl-dev libreadline-dev libyaml-dev libsqlite3-dev sqlite3 \
+    libxml2-dev libxslt1-dev libcurl4-openssl-dev \
+    python-software-properties libffi-dev rbenv ruby-build wget \
+    nodejs npm imagemagick && \
+    rm -rf /var/lib/apt/lists/*
 
-RUN apt-get install rbenv -y
+# Set up Ruby
+ENV RBENV_ROOT /usr/local/rbenv
+ENV PATH $RBENV_ROOT/bin:$RBENV_ROOT/shims:$PATH
+RUN rbenv install 2.7.2 && \
+    rbenv global 2.7.2
 
-#RUN git clone git://github.com/sstephenson/rbenv.git .rbenv
-#RUN echo 'export PATH="$HOME/.rbenv/bin:$PATH"' >> ~/.bashrc
-#RUN echo 'eval "$(rbenv init -)"' >> ~/.bashrc
-#RUN exec $SHELL
-
-RUN git clone git://github.com/sstephenson/ruby-build.git ~/.rbenv/plugins/ruby-build
-RUN echo 'export PATH="$HOME/.rbenv/plugins/ruby-build/bin:$PATH"' >> ~/.bashrc
-RUN exec $SHELL
-
-RUN rbenv install 2.4.2
-RUN rbenv global 2.4.2
-
-RUN echo "gem: --no-ri --no-rdoc" > ~/.gemrc
+# Install Bundler
 RUN gem install bundler
-RUN rbenv rehash
 
-RUN apt-get update
-RUN apt-get install -y build-essential chrpath git-core libssl-dev libfontconfig1-dev
-RUN cd /usr/local/share
-RUN apt-get install -y wget
-ENV PHANTOMJS_VERISON 1.9.8
-RUN wget https://bitbucket.org/ariya/phantomjs/downloads/phantomjs-$PHANTOMJS_VERISON-linux-x86_64.tar.bz2
-RUN tar xjf phantomjs-$PHANTOMJS_VERISON-linux-x86_64.tar.bz2
-RUN ln -s /usr/local/share/phantomjs-$PHANTOMJS_VERISON-linux-x86_64/bin/phantomjs /usr/local/share/phantomjs
-RUN ln -s /usr/local/share/phantomjs-$PHANTOMJS_VERISON-linux-x86_64/bin/phantomjs /usr/local/bin/phantomjs
-RUN ln -s /usr/local/share/phantomjs-$PHANTOMJS_VERISON-linux-x86_64/bin/phantomjs /usr/bin/phantomjs
+# Copy the application code
+COPY peatio /app
+WORKDIR /app
 
-RUN curl -sL https://deb.nodesource.com/setup_6.x | sudo bash -
-RUN apt-get install nodejs -y
+# Install gems
+RUN bundle install --jobs 4 --retry 3
 
-RUN apt-get install imagemagick -y
+# Precompile assets
+RUN bundle exec rake assets:precompile
 
-RUN git clone git://github.com/peatio/peatio.git
-#RUN cd peatio
-WORKDIR peatio
+# ---- Final Stage ----
+FROM ubuntu:20.04
 
-RUN bundle config --global git.allow_insecure true
-RUN bundle config --global silence_root_warning 1
-RUN bundle install
+# Create a non-root user
+RUN useradd -ms /bin/bash app
+WORKDIR /home/app
 
-RUN bundle exec rake daemons:start
+# Install runtime dependencies
+RUN apt-get update && \
+    apt-get install -y libsqlite3-0 libcurl4-openssl-dev nodejs && \
+    rm -rf /var/lib/apt/lists/*
 
-# Make port X available to the world outside this container
+# Copy the application from the builder stage
+COPY --from=builder /app /home/app
+COPY --from=builder /usr/local/rbenv /usr/local/rbenv
+
+# Set up the environment
+ENV RBENV_ROOT /usr/local/rbenv
+ENV PATH $RBENV_ROOT/bin:$RBENV_ROOT/shims:$PATH
+RUN chown -R app:app /home/app
+
+# Switch to the non-root user
+USER app
+
+# Expose the port
 EXPOSE 3000
 
-# Run app.py when the container launches
-CMD ["bundle", "exec", "rails", "server"]
+# Start the application
+CMD ["bundle", "exec", "rails", "server", "-b", "0.0.0.0"]
